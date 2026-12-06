@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { GeminiService } from '../ia/gemini.service.js';
+import { IaService } from '../ia/ia.service.js';
 import { AnalisisPostulacion, EstadoAlquiler, EstadoAnalisis, Postulacion } from '@prisma/client';
 import { ResultadoAnalisisCV } from '../ia/interfaces/ia.interfaces.js';
 
@@ -24,7 +24,7 @@ export class PostulacionesAnalisisService {
 
     constructor(
         private readonly prisma: PrismaService,
-        private readonly geminiService: GeminiService,
+        private readonly iaService: IaService,
     ) { }
 
     /**
@@ -66,7 +66,7 @@ export class PostulacionesAnalisisService {
     ): Promise<AnalisisPostulacion> {
         try {
             const pdfBuffer = pdf ?? (await this.descargarCv(postulacion.cv_url));
-            const resultado = await this.geminiService.analizarCv({
+            const resultado = await this.iaService.analizarCv({
                 pdf: pdfBuffer,
                 vacante: postulacion.vacante
             });

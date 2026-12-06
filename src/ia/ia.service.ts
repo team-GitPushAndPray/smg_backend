@@ -1,33 +1,34 @@
 import { BadGatewayException, GatewayTimeoutException, HttpException, HttpStatus, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
-import { GoogleGenAI } from '@google/genai';
-import { GEMINI_MODELO_DEFAULT, GEMINI_TIMEOUT_MS } from './constants/gemini.constants.js';
-import { AnalizarCVParams, GenerarJsonParams, GenerarJsonResultado, RespuestaAnalisisRaw, RespuestaResumenRaw, ResultadoAnalisisCV, ResultadoResumenVacante, ResumirVacanteParams, TopCandidatoIA } from './interfaces/ia.interfaces.js';
+import Anthropic from '@anthropic-ai/sdk';
+import { IA_MAX_RETRIES, IA_MAX_TOKENS, IA_MODELO_DEFAULT, IA_TIMEOUT_MS } from './constants/ia.constants.js';
+import { AnalizarCVParams, ContenidoIa, GenerarJsonParams, GenerarJsonResultado, RespuestaAnalisisRaw, RespuestaResumenRaw, ResultadoAnalisisCV, ResultadoResumenVacante, ResumirVacanteParams, TopCandidatoIA } from './interfaces/ia.interfaces.js';
 import { construirMensajeVacante, SYSTEM_INSTRUCTION_ANALISIS_CV, VERSION_PROMPT_ANALISIS } from './prompts/analisis-cv.prompt.js';
 import { construirMensajeResumenVacante, SYSTEM_INSTRUCTION_RESUMEN_VACANTE, VERSION_PROMPT_RESUMEN } from './prompts/resumen-vacante.prompt.js';
-import { SCHEMA_ANALISIS_CV, SCHEMA_RESUMEN_VACANTE } from './schemas/gemini.schemas.js';
+import { SCHEMA_ANALISIS_CV, SCHEMA_RESUMEN_VACANTE } from './schemas/ia.schemas.js';
 
 
 @Injectable()
-export class GeminiService {
-  private readonly logger = new Logger(GeminiService.name);
-  private readonly ai: GoogleGenAI | null;
+export class IaService {
+  private readonly logger = new Logger(IaService.name);
+  private readonly client: Anthropic | null;
   private readonly modelo: string;
 
   constructor() {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    this.modelo = process.env.GEMINI_MODEL?.trim() || GEMINI_MODELO_DEFAULT;
+    const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+    this.modelo = process.env.ANTHROPIC_MODEL?.trim() || IA_MODELO_DEFAULT;
 
     if (!apiKey) {
-      this.ai = null;
+      this.client = null;
       this.logger.warn(
-        'GEMINI_API_KEY no configurada. La app inicia sin funcionalidad de IA.',
+        'ANTHROPIC_API_KEY no configurada. La app inicia sin funcionalidad de IA.',
       );
       return;
     }
 
-    this.ai = new GoogleGenAI({
+    this.client = new Anthropic({
       apiKey,
-      httpOptions: { timeout: GEMINI_TIMEOUT_MS },
+      timeout: IA_TIMEOUT_MS,
+      maxRetries: IA_MAX_RETRIES,
     });
   }
 
@@ -37,27 +38,30 @@ export class GeminiService {
     contenido,
     schema,
   }: GenerarJsonParams): Promise<GenerarJsonResultado<T>> {
-    if (!this.ai) {
+    if (!this.client) {
       throw new ServiceUnavailableException('IA no configurada');
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
-
     try {
-      const response = await this.ai.models.generateContent({
+      const response = await this.client.messages.create({
         model: this.modelo,
-        contents: contenido,
-        config: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-          responseSchema: schema,
-          systemInstruction,
-          abortSignal: controller.signal,
+        max_tokens: IA_MAX_TOKENS,
+        system: systemInstruction,
+        messages: [{ role: 'user', content: contenido }],
+        output_config: {
+          effort: 'low',
+          format: { type: 'json_schema', schema },
         },
       });
 
-      const rawText = response.text?.trim();
+      // 'max_tokens' = JSON cortado; 'refusal' = el modelo se negó a responder
+      if (response.stop_reason !== 'end_turn') {
+        this.logger.warn(`stop_reason inesperado: ${response.stop_reason}`);
+        throw new BadGatewayException('La IA devolvió una respuesta inválida.');
+      }
+
+      const bloqueTexto = response.content.find((b) => b.type === 'text');
+      const rawText = bloqueTexto?.type === 'text' ? bloqueTexto.text.trim() : undefined;
       if (!rawText) {
         throw new BadGatewayException('La IA devolvió una respuesta inválida.');
       }
@@ -66,13 +70,11 @@ export class GeminiService {
         const data = JSON.parse(rawText) as T;
         return { data, modelo: this.modelo };
       } catch {
-        this.logger.warn(`JSON inválido recibido de Gemini: ${rawText}`);
+        this.logger.warn(`JSON inválido recibido de Claude: ${rawText}`);
         throw new BadGatewayException('La IA devolvió una respuesta inválida.');
       }
     } catch (error) {
-      throw this.traducirError(error, controller.signal.aborted);
-    } finally {
-      clearTimeout(timer);
+      throw this.traducirError(error);
     }
   }
 
@@ -81,16 +83,16 @@ export class GeminiService {
     pdf,
     vacante,
   }: AnalizarCVParams): Promise<ResultadoAnalisisCV> {
-    const contenido = [
+    const contenido: ContenidoIa = [
       {
-        inlineData: {
-          mimeType: 'application/pdf',
+        type: 'document',
+        source: {
+          type: 'base64',
+          media_type: 'application/pdf',
           data: pdf.toString('base64'),
         },
       },
-      {
-        text: construirMensajeVacante(vacante),
-      },
+      { type: 'text', text: construirMensajeVacante(vacante) },
     ];
 
     const { data, modelo } = await this.generarJson<RespuestaAnalisisRaw>({
@@ -253,7 +255,7 @@ export class GeminiService {
   }
 
 
-  private traducirError(error: unknown, fueAbortado: boolean): HttpException {
+  private traducirError(error: unknown): HttpException {
     if (error instanceof HttpException) {
       return error;
     }
@@ -270,8 +272,8 @@ export class GeminiService {
     const mensajeLower = mensajeOriginal.toLowerCase();
 
     if (
-      fueAbortado ||
       err?.name === 'AbortError' ||
+      err?.name === 'APIConnectionTimeoutError' ||
       mensajeLower.includes('timeout') ||
       mensajeLower.includes('aborted')
     ) {
@@ -282,7 +284,7 @@ export class GeminiService {
       err?.status === 429 ||
       err?.code === 429 ||
       mensajeOriginal.includes('429') ||
-      mensajeOriginal.includes('RESOURCE_EXHAUSTED')
+      mensajeOriginal.includes('rate_limit')
     ) {
       return new HttpException(
         'Se alcanzó el límite de consultas de la IA. Reintentá en un minuto.',
@@ -290,7 +292,7 @@ export class GeminiService {
       );
     }
 
-    this.logger.error(`Error al consultar Gemini: ${mensajeOriginal}`);
+    this.logger.error(`Error al consultar Claude: ${mensajeOriginal}`);
     return new BadGatewayException(mensajeOriginal);
   }
   

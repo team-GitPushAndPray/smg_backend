@@ -4,7 +4,7 @@ import { memoryStorage } from 'multer';
 import { Modulo } from '../auth/decorators/modulo.decorator.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PruebaIaDto } from './dto/prueba-ia.dto.js';
-import { GeminiService } from './gemini.service.js';
+import { IaService } from './ia.service.js';
 
 const MAX_PDF_BYTES = 4 * 1024 * 1024;
 
@@ -12,7 +12,7 @@ const MAX_PDF_BYTES = 4 * 1024 * 1024;
 @Controller('ia')
 export class IaController {
   constructor(
-    private readonly geminiService: GeminiService,
+    private readonly iaService: IaService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -62,7 +62,7 @@ export class IaController {
       );
     }
 
-    return this.geminiService.analizarCv({
+    return this.iaService.analizarCv({
       pdf: file.buffer,
       vacante,
     });

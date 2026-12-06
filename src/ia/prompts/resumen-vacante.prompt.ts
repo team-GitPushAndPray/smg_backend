@@ -1,6 +1,6 @@
 import type { CandidatoParaResumen, VacanteParaAnalisis } from '../interfaces/ia.interfaces.js';
 
-export const VERSION_PROMPT_RESUMEN = 'v1';
+export const VERSION_PROMPT_RESUMEN = 'v2';
 
 export const SYSTEM_INSTRUCTION_RESUMEN_VACANTE = `Sos un asistente de selección de personal. Te paso una vacante y los análisis ya hechos de sus postulantes (puntaje, resumen y justificación de cada uno).
 

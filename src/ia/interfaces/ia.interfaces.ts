@@ -1,4 +1,12 @@
-import type { ContentListUnion, Schema } from "@google/genai";
+import type { JsonSchema } from "../schemas/ia.schemas.js";
+
+export type ContenidoIa = string | Array<
+  | { type: 'text'; text: string }
+  | {
+      type: 'document';
+      source: { type: 'base64'; media_type: 'application/pdf'; data: string };
+    }
+>;
 
 export interface VacanteParaAnalisis {
     titulo: string;
@@ -21,8 +29,8 @@ export interface ResultadoAnalisisCV {
 
 export interface GenerarJsonParams {
     systemInstruction: string;
-    contenido: ContentListUnion;
-    schema: Schema;
+    contenido: ContenidoIa;
+    schema: JsonSchema;
 }
 
 export interface GenerarJsonResultado<T> {

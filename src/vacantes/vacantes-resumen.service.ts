@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { EstadoAnalisis, Prisma, ResumenVacanteIa } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { GeminiService } from '../ia/gemini.service.js';
+import { IaService } from '../ia/ia.service.js';
 import type { CandidatoParaResumen, TopCandidatoIA } from '../ia/interfaces/ia.interfaces.js';
 import { ResumenVacanteEntity, TopCandidatoResumenView } from './entities/resumen-vacante.entity.js';
 import { VacantesService } from './vacantes.service.js';
@@ -14,7 +14,7 @@ export class VacantesResumenService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly vacantesService: VacantesService,
-    private readonly geminiService: GeminiService,
+    private readonly iaService: IaService,
   ) {}
 
 
@@ -62,7 +62,7 @@ export class VacantesResumenService {
       justificacion: a.justificacion ?? '',
     }));
 
-    const resultado = await this.geminiService.resumirVacante({
+    const resultado = await this.iaService.resumirVacante({
       vacante: {
         titulo: vacante.titulo,
         descripcion: vacante.descripcion,

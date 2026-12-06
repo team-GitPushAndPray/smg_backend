@@ -257,16 +257,16 @@ Es el módulo central (Core Domain) del backend. Gestiona todo el ciclo de vida 
 - **`entities/` (Representación de Salida)**
   - `equipo.entity.ts`: Mapea las respuestas de Prisma, aplanando las relaciones anidadas (ej: extrayendo las horas de la tabla `maquina` hacia el primer nivel del JSON) para entregarle al Frontend una estructura limpia, predecible y lista para renderizar.
 
-### `src/ia/` Capa de Integración con Inteligencia Artificial (Gemini)
+### `src/ia/` Capa de Integración con Inteligencia Artificial (Claude)
 
-Centraliza la comunicación con la API de Google Gemini (`@google/genai`), la generación de respuestas estructuradas en formato JSON, el versionado de *prompts* y el manejo resiliente de errores y tiempos de espera para el análisis de CVs y el resumen ejecutivo de vacantes.
+Centraliza la comunicación con la API de Anthropic (`@anthropic-ai/sdk`, modelo `claude-haiku-5-5`), la generación de respuestas estructuradas en formato JSON, el versionado de *prompts* y el manejo resiliente de errores y tiempos de espera para el análisis de CVs y el resumen ejecutivo de vacantes.
 
 - **`ia.controller.ts`**: Expone los endpoints internos de diagnóstico y prueba controlada de conectividad con el proveedor de IA.
-- **`gemini.service.ts`**: Servicio principal que encapsula el cliente de Google GenAI. Implementa `generarJson` con control de *timeout* mediante `AbortController`, traducción estandarizada de errores HTTP (`429`, `502`, `503`, `504`) y los métodos de dominio `analizarCv` (procesamiento multimodal de PDF + requisitos de vacante) y `resumirVacante` (selección del top 3, comparación y recomendación con validación estricta de IDs).
-- **`ia.module.ts`**: Empaqueta la configuración de IA y exporta `GeminiService` para ser consumido de forma desacoplada por los módulos de `Postulaciones` y `Vacantes`.
+- **`ia.service.ts`**: Servicio principal (`IaService`) que encapsula el cliente de Anthropic, configurado con *timeout* de 25 s y un reintento (`maxRetries: 1`). Implementa `generarJson` mediante `messages.create` con salida estructurada (`output_config.format` tipo `json_schema`), validación del `stop_reason`, traducción estandarizada de errores HTTP (`429`, `502`, `503`, `504`) y los métodos de dominio `analizarCv` (PDF como bloque `document` + requisitos de vacante) y `resumirVacante` (selección del top 3, comparación y recomendación con validación estricta de IDs).
+- **`ia.module.ts`**: Empaqueta la configuración de IA y exporta `IaService` para ser consumido de forma desacoplada por los módulos de `Postulaciones` y `Vacantes`.
 
 - **`constants/` (Configuración Base del Proveedor)**
-  - `gemini.constants.ts`: Define los valores por defecto del servicio (`GEMINI_MODELO_DEFAULT = 'gemini-3.5-flash-lite'` y `GEMINI_TIMEOUT_MS = 25_000`), permitiendo sobrescribir el modelo mediante variables de entorno sin modificar el código.
+  - `ia.constants.ts`: Define los valores por defecto del servicio (`IA_MODELO_DEFAULT = 'claude-haiku-5-5'`, `IA_TIMEOUT_MS = 25_000`, `IA_MAX_RETRIES = 1` e `IA_MAX_TOKENS = 16_000`), permitiendo sobrescribir el modelo mediante la variable `ANTHROPIC_MODEL` sin modificar el código.
 
 - **`dto/` (Validación de Entrada)**
   - `prueba-ia.dto.ts`, `create-ia.dto.ts` y `update-ia.dto.ts`: DTOs de validación con `class-validator` para los payloads recibidos en los endpoints de prueba y gestión del módulo.
@@ -275,14 +275,14 @@ Centraliza la comunicación con la API de Google Gemini (`@google/genai`), la ge
   - `ia.entity.ts`: Estructura y tipa las respuestas serializadas expuestas por el controlador del módulo.
 
 - **`interfaces/` (Contratos y Tipado Estricto)**
-  - `ia.interfaces.ts`: Define los contratos de entrada y salida de `GeminiService` (`AnalizarCVParams`, `ResultadoAnalisisCV`, `ResumirVacanteParams`, `ResultadoResumenVacante`, `GenerarJsonParams`) junto con las interfaces *raw* utilizadas para validar la integridad estructural antes de mapear los resultados.
+  - `ia.interfaces.ts`: Define los contratos de entrada y salida de `IaService` (`AnalizarCVParams`, `ResultadoAnalisisCV`, `ResumirVacanteParams`, `ResultadoResumenVacante`, `GenerarJsonParams`) junto con las interfaces *raw* utilizadas para validar la integridad estructural antes de mapear los resultados.
 
 - **`prompts/` (Ingeniería y Versionado de Prompts)**
   - `analisis-cv.prompt.ts`: Contiene las instrucciones de sistema (`SYSTEM_INSTRUCTION_ANALISIS_CV`), el constructor del contexto de la vacante y la constante `VERSION_PROMPT_ANALISIS` para auditar qué versión generó cada evaluación.
   - `resumen-vacante.prompt.ts`: Define las reglas de selección imparcial (`SYSTEM_INSTRUCTION_RESUMEN_VACANTE`), el formateador textual de candidatos analizados y la constante `VERSION_PROMPT_RESUMEN`.
 
 - **`schemas/` (Salidas Estructuradas / Structured Outputs)**
-  - `gemini.schemas.ts`: Define los esquemas tipados (`SCHEMA_ANALISIS_CV` y `SCHEMA_RESUMEN_VACANTE`) mediante `Type` y `Schema` de `@google/genai` para garantizar que Gemini responda siempre con la estructura JSON esperada.
+  - `ia.schemas.ts`: Define los esquemas en JSON Schema estándar (`SCHEMA_ANALISIS_CV` y `SCHEMA_RESUMEN_VACANTE`, con `additionalProperties: false`) para garantizar que Claude responda siempre con la estructura JSON esperada. Los rangos (ej. puntaje 0–100) se validan en código.
 
 ### `src/images/` Capa de Integración Multimedia y Almacenamiento Externo
 
@@ -396,7 +396,7 @@ Administra el catálogo de búsquedas y convocatorias laborales de la empresa ju
 
 - **`vacantes.controller.ts`**: Expone las rutas de la API diferenciando el consumo público del administrativo. Provee la consulta pública de convocatorias abiertas (`GET /api/vacantes/publicas` con `@Public()`), las operaciones administrativas sobre convocatorias (`GET /api/vacantes`, `POST /api/vacantes`, `PATCH /api/vacantes/:id`) y los endpoints del resumen ejecutivo con IA (`POST /api/vacantes/:id/resumen-ia` y `GET /api/vacantes/:id/resumen-ia`), protegidos mediante la metadata `@Modulo('POSTULACIONES')` y el requerimiento de edición (`editar: true`) para las operaciones de mutación y generación.
 - **`vacantes.service.ts`**: Encapsula las reglas de negocio y las consultas hacia la base de datos a través de Prisma. Se encarga de filtrar vacantes activas para el portal público, ordenar las convocatorias privadas con conteo de postulaciones, verificar la existencia previa de registros y actualizar `requisitos_actualizados_en` únicamente cuando cambian `titulo`, `descripcion` o `requisitos` (evitando invalidar análisis previos al simplemente activar o desactivar una vacante).
-- **`vacantes-resumen.service.ts`**: Servicio dedicado a la generación y consulta del resumen ejecutivo de una vacante (`resumen_vacante_ia`). Toma hasta los 30 candidatos con análisis `COMPLETADO` ordenados por puntaje, invoca a `GeminiService.resumirVacante` enviando únicamente texto estructurado (sin PDFs), persiste el resultado mediante `upsert` y, al leerlo, enriquece el `top` con los nombres y puntajes vigentes mientras calcula dinámicamente `desactualizado` (cuando existen análisis o cambios de requisitos posteriores a `generado_en`).
+- **`vacantes-resumen.service.ts`**: Servicio dedicado a la generación y consulta del resumen ejecutivo de una vacante (`resumen_vacante_ia`). Toma hasta los 30 candidatos con análisis `COMPLETADO` ordenados por puntaje, invoca a `IaService.resumirVacante` enviando únicamente texto estructurado (sin PDFs), persiste el resultado mediante `upsert` y, al leerlo, enriquece el `top` con los nombres y puntajes vigentes mientras calcula dinámicamente `desactualizado` (cuando existen análisis o cambios de requisitos posteriores a `generado_en`).
 - **`vacantes.module.ts`**: Define y empaqueta el módulo de vacantes, importando `PrismaModule` e `IaModule`, registrando `VacantesService` y `VacantesResumenService`, y exportando `VacantesService` para su consumo desacoplado en otros dominios.
 
 - **`dto/` (Validación y Transformación de Entrada)**

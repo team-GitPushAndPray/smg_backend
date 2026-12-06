@@ -1,7 +1,10 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Query, Req, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { EquiposService } from './equipos.service.js';
 import { FiltrosEquiposDto, CreateEquipoDto, UpdateEquipoDto, UpdateHorasEquipoDto,UpdateEstadoEquipoDto } from './dto/index.js';
 import { Modulo } from '../auth/decorators/modulo.decorator.js';
+import { ParseImagesPipe } from '../common/pipes/parse-images.pipe.js';
 
 @Modulo('MAQUINAS')
 @Controller('equipos')
@@ -42,6 +45,19 @@ export class EquiposController {
     @Body() dto: UpdateHorasEquipoDto,
   ) {
     return this.equiposService.actualizarHoras(id, dto.horasMotorActual);
+  }
+
+  @Modulo('MAQUINAS', { editar: true })
+  @Patch(':id/foto')
+  @UseInterceptors(FilesInterceptor('foto', 1, { storage: memoryStorage() }))
+  subirFoto(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFiles(
+      new ParseImagesPipe({ min: 1, max: 1, maxSizeBytes: 4 * 1024 * 1024 }),
+    )
+    fotos: Express.Multer.File[],
+  ) {
+    return this.equiposService.subirFoto(id, fotos[0]);
   }
 
   @Modulo('MAQUINAS', { editar: true })

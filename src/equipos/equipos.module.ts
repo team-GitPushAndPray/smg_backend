@@ -4,9 +4,10 @@ import { EquiposController } from './equipos.controller.js';
 import { CategoriasController } from './categorias.controller.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { AvisosModule } from '../avisos/avisos.module.js';
+import { ImagesModule } from '../images/images.module.js';
 
 @Module({
-  imports: [PrismaModule, AvisosModule],
+  imports: [PrismaModule, AvisosModule, ImagesModule],
   controllers: [
     EquiposController,
     CategoriasController

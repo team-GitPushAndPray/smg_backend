@@ -15,12 +15,14 @@ import {
 } from './entities/equipo.entity.js';
 import { HorometroHelper } from '../common/helpers/horometro.helper.js';
 import { CreateEquipoDto, UpdateEquipoDto } from './dto/index.js';
+import { ImagesService } from '../images/images.service.js';
 
 @Injectable()
 export class EquiposService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly avisosService: AvisosService,
+    private readonly imagesService: ImagesService,
   ) {}
 
   private readonly defaultInclude = {
@@ -407,6 +409,26 @@ export class EquiposService {
     await this.prisma.equipo.update({
       where: { id },
       data: { estado: nuevoEstado as any },
+    });
+
+    return this.findOnePrivado(id);
+  }
+
+  /**
+   * PATCH /api/equipos/:id/foto
+   * Sube la foto a Cloudinary y guarda la URL. Reemplaza a la anterior
+   */
+  async subirFoto(
+    id: number,
+    foto: Express.Multer.File,
+  ): Promise<EquipoDetalleEntity> {
+    await this.obtenerEquipoActivoOrThrow(id);
+
+    const fotoUrl = await this.imagesService.subir(foto, 'equipos');
+
+    await this.prisma.equipo.update({
+      where: { id },
+      data: { foto_url: fotoUrl },
     });
 
     return this.findOnePrivado(id);

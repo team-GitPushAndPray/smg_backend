@@ -260,40 +260,41 @@ export class IaService {
       return error;
     }
 
-    const err = error as {
-      status?: number;
-      code?: number;
-      name?: string;
-      message?: string;
-    };
-
-    const mensajeOriginal =
-      err?.message || 'Error desconocido al consultar la IA';
-    const mensajeLower = mensajeOriginal.toLowerCase();
+    this.logger.error(
+      `Error al consultar Claude: ${error instanceof Error ? error.message : String(error)}`,
+      error instanceof Error ? error.stack : undefined,
+    );
 
     if (
-      err?.name === 'AbortError' ||
-      err?.name === 'APIConnectionTimeoutError' ||
-      mensajeLower.includes('timeout') ||
-      mensajeLower.includes('aborted')
+      error instanceof Anthropic.APIConnectionTimeoutError ||
+      (error instanceof Error && error.name === 'AbortError')
     ) {
       return new GatewayTimeoutException('La IA tardó demasiado en responder.');
     }
 
-    if (
-      err?.status === 429 ||
-      err?.code === 429 ||
-      mensajeOriginal.includes('429') ||
-      mensajeOriginal.includes('rate_limit')
-    ) {
-      return new HttpException(
-        'Se alcanzó el límite de consultas de la IA. Reintentá en un minuto.',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+    if (error instanceof Anthropic.APIConnectionError) {
+      return new BadGatewayException('No se pudo conectar con la IA.');
     }
 
-    this.logger.error(`Error al consultar Claude: ${mensajeOriginal}`);
-    return new BadGatewayException(mensajeOriginal);
+    if (error instanceof Anthropic.APIError) {
+      switch (error.status) {
+        case 429:
+          return new HttpException(
+            'Se alcanzó el límite de consultas de la IA. Reintentá en un minuto.',
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
+        case 529:
+          return new ServiceUnavailableException('La IA está saturada en este momento.');
+        case 402:
+          return new ServiceUnavailableException('La cuenta de IA no tiene saldo.');
+        case 401:
+        case 403:
+          return new ServiceUnavailableException('IA no configurada');
+        case 400:
+          return new BadGatewayException('La IA rechazó la consulta.');
+      }
+    }
+
+    return new BadGatewayException('Error al consultar la IA.');
   }
-  
 }

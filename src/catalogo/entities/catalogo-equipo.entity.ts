@@ -9,6 +9,7 @@ export class CatalogoEquipoEntity implements Omit<Equipo, 'qr_token'> {
     ubicacion: string | null;
     descripcion: string | null;
     activo: boolean;
+    foto_url: string | null;
     id_categoria: number;
 
     categoria?: Categoria;

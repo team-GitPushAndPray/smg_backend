@@ -9,6 +9,7 @@ export interface EquipoConRelacionesPrisma {
     descripcion?: string | null;
     ubicacion?: string | null;
     activo: boolean;
+    foto_url?: string | null;
     categoria: {
         id: number;
         nombre: string;
@@ -68,6 +69,7 @@ export class EquipoDetalleEntity extends EquipoListItemEntity {
     descripcion: string | null;
     ubicacion: string | null;
     activo: boolean;
+    fotoUrl: string | null;
     anio?: number | null;
     nSerie?: string | null;
 
@@ -78,6 +80,7 @@ export class EquipoDetalleEntity extends EquipoListItemEntity {
         this.descripcion = equipo.descripcion ?? null;
         this.ubicacion = equipo.ubicacion ?? null;
         this.activo = equipo.activo;
+        this.fotoUrl = equipo.foto_url ?? null;
 
         if (equipo.maquina) {
             this.anio = equipo.maquina.anio;

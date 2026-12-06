@@ -84,7 +84,8 @@ model Equipo {
   ubicacion      String?
   descripcion    String?
   activo         Boolean          @default(true)
-  
+  foto_url       String?
+
   id_categoria   Int
   categoria      Categoria        @relation(fields: [id_categoria], references: [id])
 
